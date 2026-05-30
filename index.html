@@ -75,6 +75,11 @@
   .chip.active { background: var(--navy); color: #fff; border-color: var(--navy); }
   .filter-grp { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-right: 14px; }
   .filter-grp .glabel { font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint); }
+  .fundselect { font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 12.5px; padding: 6px 30px 6px 14px; border: 1px solid var(--rule); border-radius: 999px; background: var(--panel) url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%2300704a' stroke-width='1.5' fill='none'/%3E%3C/svg%3E") no-repeat right 12px center; color: var(--ink); cursor: pointer; -webkit-appearance: none; appearance: none; max-width: 260px; }
+  .fundselect:focus { outline: none; border-color: var(--gold); }
+  .fundselect.active { background-color: var(--navy); color: #fff; border-color: var(--navy); }
+  .clearfund { font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 11px; color: var(--gold); cursor: pointer; text-decoration: underline; background: none; border: none; padding: 4px; }
+  .emptyrow { padding: 24px 12px; color: var(--ink-faint); font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 13px; }
 
   /* Table */
   table.perf { width: 100%; border-collapse: collapse; font-family: 'Helvetica Neue', Arial, sans-serif; }
@@ -318,7 +323,7 @@ const esc = s => (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g
 
 let DATA = null;
 let sortKey = 'realizedUSDm', sortDir = -1;
-let filterStage = 'all', filterSector = 'all';
+let filterStage = 'all', filterSector = 'all', filterFund = 'all';
 
 fetch('data/funds.json').then(r => r.json()).then(d => { DATA = d; render(); })
   .catch(e => { document.getElementById('hero-title').textContent = 'Could not load data/funds.json — serve over http.'; console.error(e); });
@@ -362,6 +367,8 @@ function render() {
 }
 
 function activeFunds() {
+  // A specific fund selection overrides stage/sector — show only that fund everywhere.
+  if (filterFund !== 'all') return DATA.funds.filter(f => f.id === filterFund);
   return DATA.funds.filter(f => {
     if (filterStage !== 'all' && !f.stage.toLowerCase().includes(filterStage)) return false;
     if (filterSector !== 'all' && !(f.sectors||[]).some(s => s.toLowerCase().includes(filterSector))) return false;
@@ -369,21 +376,51 @@ function activeFunds() {
   });
 }
 
+function rerender() {
+  buildFilters();
+  renderTable();
+  renderBars();
+  renderScatter();
+  renderDonut();
+  renderYearBars();
+  renderRealBars();
+  renderMarquee();
+  renderPortfolio();
+}
+
 function buildFilters() {
   const stages = [['all','All stages'],['seed','Seed'],['series a','Series A'],['series b','Series B'],['growth','Growth']];
   const sectors = ['all','SaaS','Fintech','Consumer','D2C','Marketplace','Enterprise','Logistics','Healthtech','Deeptech','Financials','Education','Venture Debt'];
+  const fundsSorted = DATA.funds.slice().sort((a,b) => a.name.localeCompare(b.name));
+  const fundActive = filterFund !== 'all';
   const el = document.getElementById('filters');
   el.innerHTML =
     `<div class="filter-grp"><span class="glabel">Stage</span>` +
-    stages.map(s => `<button class="chip ${s[0]===filterStage?'active':''}" data-type="stage" data-val="${s[0]}">${s[1]}</button>`).join('') +
+    stages.map(s => `<button class="chip ${(!fundActive && s[0]===filterStage)?'active':''}" data-type="stage" data-val="${s[0]}" ${fundActive?'disabled style="opacity:.4"':''}>${s[1]}</button>`).join('') +
     `</div><div class="filter-grp"><span class="glabel">Sector</span>` +
-    sectors.map(s => `<button class="chip ${s.toLowerCase()===filterSector?'active':''}" data-type="sector" data-val="${s.toLowerCase()}">${s==='all'?'All sectors':s}</button>`).join('') +
+    sectors.map(s => `<button class="chip ${(!fundActive && s.toLowerCase()===filterSector)?'active':''}" data-type="sector" data-val="${s.toLowerCase()}" ${fundActive?'disabled style="opacity:.4"':''}>${s==='all'?'All sectors':s}</button>`).join('') +
+    `</div><div class="filter-grp"><span class="glabel">Fund</span>` +
+    `<select class="fundselect ${fundActive?'active':''}" id="fundselect">` +
+      `<option value="all">All funds</option>` +
+      fundsSorted.map(f => `<option value="${f.id}" ${f.id===filterFund?'selected':''}>${esc(f.name)}</option>`).join('') +
+    `</select>` +
+    (fundActive ? `<button class="clearfund" id="clearfund">clear ×</button>` : ``) +
     `</div>`;
+
   el.querySelectorAll('.chip').forEach(c => c.onclick = () => {
+    if (c.disabled) return;
     if (c.dataset.type === 'stage') filterStage = c.dataset.val;
     else filterSector = c.dataset.val;
-    buildFilters(); renderTable(); renderBars();
+    rerender();
   });
+  const sel = document.getElementById('fundselect');
+  if (sel) sel.onchange = () => {
+    filterFund = sel.value;
+    if (filterFund !== 'all') { filterStage = 'all'; filterSector = 'all'; }
+    rerender();
+  };
+  const clr = document.getElementById('clearfund');
+  if (clr) clr.onclick = () => { filterFund = 'all'; rerender(); };
 }
 
 function renderTable() {
@@ -407,7 +444,9 @@ function renderTable() {
     return `<th data-k="${c[0]}" ${c[0]==='vintageSpan'?'class="hide-sm"':''}>${c[1]} ${arrow}</th>`;
   }).join('') + '</tr></thead>';
 
-  const body = '<tbody>' + funds.map(f => {
+  const body = funds.length === 0
+    ? '<tbody><tr><td colspan="8" class="emptyrow">No funds match these filters.</td></tr></tbody>'
+    : '<tbody>' + funds.map(f => {
     const te = (f.topExits && f.topExits[0]) || {};
     const teTxt = te.company ? `<b>${esc(te.company)}</b>${te.multiple?` · ${te.multiple}x`:''}<br><span style="font-size:11px;color:var(--ink-faint)">${esc(te.type||'')} ${te.year||''}</span>` : '—';
     const cross = f.isCrossover ? '<span class="tag crossover">Crossover</span>' : '';
@@ -436,6 +475,7 @@ function renderTable() {
 
 function renderBars() {
   const funds = activeFunds().slice().sort((a,b) => (b.realizedUSDm+b.unrealizedUSDm)-(a.realizedUSDm+a.unrealizedUSDm));
+  if (funds.length === 0) { document.getElementById('barchart').innerHTML = '<div class="emptyrow">No funds match these filters.</div>'; return; }
   const max = Math.max(...funds.map(f => f.realizedUSDm + f.unrealizedUSDm), 1);
   document.getElementById('barchart').innerHTML = funds.map(f => {
     const total = f.realizedUSDm + f.unrealizedUSDm;
@@ -454,7 +494,8 @@ function renderBars() {
 
 function renderScatter() {
   const W = 560, H = 340, pad = 44;
-  const funds = DATA.funds.filter(f => !f.isCrossover);
+  const funds = activeFunds().filter(f => !f.isCrossover);
+  if (funds.length === 0) { document.getElementById('scatter').innerHTML = '<div class="emptyrow">No fund-level data for this selection.</div>'; return; }
   const vint = funds.map(f => parseInt(f.vintageSpan.split('–')[0] || f.founded));
   const minY = Math.min(...vint), maxY = Math.max(...vint);
   const maxDpi = Math.max(...funds.map(f => f.dpi)) * 1.1;
@@ -486,12 +527,13 @@ function renderScatter() {
 
 function renderDonut() {
   const counts = {};
-  DATA.funds.forEach(f => (f.sectors||[]).forEach(s => {
+  activeFunds().forEach(f => (f.sectors||[]).forEach(s => {
     const key = s.replace(/Enterprise SaaS/,'Enterprise');
     counts[key] = (counts[key]||0) + 1;
   }));
   const entries = Object.entries(counts).sort((a,b)=>b[1]-a[1]);
   const total = entries.reduce((s,e)=>s+e[1],0);
+  if (total === 0) { document.getElementById('donut').innerHTML = '<div class="emptyrow">No sector data for this selection.</div>'; return; }
   const palette = ['#1e3932','#00704a','#c49a6c','#6aa886','#9b2e2e','#3f6b4a','#cdbb9a','#7a8c7f','#9ec3ad','#b08968'];
   const W = 360, cx = 110, cy = 150, R = 92, r0 = 52;
   let ang = -Math.PI/2, g = `<svg viewBox="0 0 ${W} 300" width="100%">`;
@@ -517,9 +559,12 @@ function renderDonut() {
 
 function renderYearBars() {
   const counts = {};
-  DATA.marqueeDeals.forEach(d => counts[d.year] = (counts[d.year]||0)+1);
-  DATA.funds.forEach(f => (f.topExits||[]).forEach(e => { if(e.year) counts[e.year]=(counts[e.year]||0)+1; }));
+  const af = activeFunds();
+  af.forEach(f => (f.topExits||[]).forEach(e => { if(e.year) counts[e.year]=(counts[e.year]||0)+1; }));
+  const noFilter = filterFund==='all' && filterStage==='all' && filterSector==='all';
+  if (noFilter) DATA.marqueeDeals.forEach(d => counts[d.year] = (counts[d.year]||0)+1);
   const years = Object.keys(counts).map(Number).sort((a,b)=>a-b);
+  if (years.length === 0) { document.getElementById('yearbars').innerHTML = '<div class="emptyrow">No dated exits for this selection.</div>'; return; }
   const max = Math.max(...Object.values(counts));
   const W = 460, H = 220, pad = 30, bw = (W-pad-10)/years.length;
   let g = `<svg viewBox="0 0 ${W} ${H}" width="100%">`;
@@ -535,8 +580,9 @@ function renderYearBars() {
 }
 
 function renderRealBars() {
-  const funds = DATA.funds.filter(f=>!f.isCrossover).slice().sort((a,b)=>b.realizedUSDm-a.realizedUSDm).slice(0,8);
-  const max = Math.max(...funds.map(f=>f.realizedUSDm));
+  const funds = activeFunds().filter(f=>!f.isCrossover).slice().sort((a,b)=>b.realizedUSDm-a.realizedUSDm).slice(0,8);
+  if (funds.length === 0) { document.getElementById('realbars').innerHTML = '<div class="emptyrow">No fund-level data for this selection.</div>'; return; }
+  const max = Math.max(...funds.map(f=>f.realizedUSDm), 1);
   document.getElementById('realbars').innerHTML = funds.map(f => {
     const w = (f.realizedUSDm/max)*100;
     return `<div style="display:grid;grid-template-columns:120px 1fr 70px;align-items:center;gap:10px;padding:5px 0;font-family:'Helvetica Neue',Arial,sans-serif;font-size:12px;">
@@ -548,8 +594,18 @@ function renderRealBars() {
 }
 
 function renderMarquee() {
-  document.getElementById('marquee').innerHTML = DATA.marqueeDeals
-    .slice().sort((a,b)=>b.year-a.year).map(d => {
+  let deals = DATA.marqueeDeals.slice();
+  if (filterFund !== 'all') {
+    const f = DATA.funds.find(x => x.id === filterFund);
+    const names = [f.name.split(' ')[0], (f.former||'').split(' ')[0]].filter(Boolean).map(n=>n.toLowerCase());
+    deals = deals.filter(d => (d.investors||[]).some(inv => names.some(n => inv.toLowerCase().includes(n))));
+  }
+  if (deals.length === 0) {
+    document.getElementById('marquee').innerHTML = '<div class="emptyrow" style="border-bottom:1px solid var(--rule)">No tracked marquee deals for this fund. See the detail card below for its notable positions.</div>';
+    return;
+  }
+  document.getElementById('marquee').innerHTML = deals
+    .sort((a,b)=>b.year-a.year).map(d => {
     const val = d.valueUSDm ? fmtM(d.valueUSDm) : (d.valuationUSDm ? fmtM(d.valuationUSDm)+' val' : '—');
     return `<div class="deal">
       <div class="yr">${d.year}</div>
@@ -562,7 +618,7 @@ function renderMarquee() {
 }
 
 function renderPortfolio() {
-  document.getElementById('pfgrid').innerHTML = DATA.funds.map(f => {
+  document.getElementById('pfgrid').innerHTML = activeFunds().map(f => {
     const sectors = (f.sectors||[]).map(s=>`<span class="tag">${esc(s)}</span> `).join('');
     return `<div class="pf">
       <div class="pf-head">
