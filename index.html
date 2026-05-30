@@ -185,8 +185,8 @@
 
 <div class="disclaimer">
   <div class="wrap">
-    <b>Heads up</b>
-    <span>This tool was built by AI from public sources. Figures (especially fund-level DPI/IRR) are estimates and may be wrong or out of date. Not investment advice — verify before relying on anything here.</span>
+    <b>Speculative</b>
+    <span>Every number here was parsed and estimated by AI from public reporting. These funds do not disclose fund-level DPI, IRR or returns, so those figures are inferred and may well be wrong. Treat the whole thing as a directional sketch, not a record of fact. Not investment advice.</span>
   </div>
 </div>
 </div>
@@ -308,7 +308,7 @@
 
 <footer>
   <div class="wrap">
-    Built as a public, open dataset. Figures are best-effort from public sources and not investment advice. Data: <span id="foot-date"></span>.
+    A speculative, AI-parsed dataset built from public reporting. Fund-level returns are inferred, not disclosed, and may be wrong. Not investment advice. Data: <span id="foot-date"></span>.
   </div>
 </footer>
 
@@ -331,12 +331,16 @@ function render() {
   document.getElementById('foot-date').textContent = m.lastUpdated;
   document.getElementById('method-text').textContent = m.methodology;
 
-  // stats
+  // stats — computed live from the dataset (India-dedicated funds only for $ totals)
+  const core = DATA.funds.filter(f => !f.isCrossover);
+  const sumRealized = core.reduce((s,f) => s + (f.realizedUSDm||0), 0);
+  const sumTotal = core.reduce((s,f) => s + (f.realizedUSDm||0) + (f.unrealizedUSDm||0), 0);
+  const sumExits = DATA.funds.reduce((s,f) => s + (f.exitsCount||0), 0);
   const stats = [
-    [h.fundsTracked, 'Funds tracked'],
-    [h.exitsTracked, 'Exit events'],
-    [fmtM(h.realizedProceedsUSDm), 'Realized to LPs'],
-    [fmtM(h.totalValueUSDm), 'Total value (real + paper)'],
+    [DATA.funds.length, 'Funds tracked'],
+    [sumExits, 'Exit events (sum)'],
+    [fmtM(sumRealized), 'Realized to LPs'],
+    [fmtM(sumTotal), 'Total value (real + paper)'],
     [h.vcBackedIPOs2021to2025, 'VC-backed IPOs']
   ];
   document.getElementById('statrow').innerHTML = stats.map(s =>
@@ -367,7 +371,7 @@ function activeFunds() {
 
 function buildFilters() {
   const stages = [['all','All stages'],['seed','Seed'],['series a','Series A'],['series b','Series B'],['growth','Growth']];
-  const sectors = ['all','SaaS','Fintech','Consumer','D2C','Marketplace','Enterprise','Logistics','Healthtech','Deeptech'];
+  const sectors = ['all','SaaS','Fintech','Consumer','D2C','Marketplace','Enterprise','Logistics','Healthtech','Deeptech','Financials','Education','Venture Debt'];
   const el = document.getElementById('filters');
   el.innerHTML =
     `<div class="filter-grp"><span class="glabel">Stage</span>` +
